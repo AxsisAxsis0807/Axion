@@ -124,6 +124,13 @@ export class AxionEngine {
       this.#audit.push({ action: 'validation_failed', id: draftId });
       throw new Error('Validation did not pass; no changes applied');
     }
+    // Validation can be asynchronous; recheck immediately before commit.
+    for (const change of draft.changes) {
+      if ((this.#files[change.path] ?? null) !== change.before) {
+        this.#audit.push({ action: 'conflict', id: draftId, path: change.path });
+        throw new Error(`Workspace conflict during validation: ${change.path}`);
+      }
+    }
     this.#files = candidate;
     this.#drafts.delete(draftId);
     this.#audit.push({ action: 'applied', id: draftId, paths: draft.changes.map(c => c.path), validated: true });
