@@ -4,7 +4,7 @@
  * It does not contain an LLM. A local inference adapter can be added later.
  */
 
-const BLOCKED_SEGMENTS = new Set(['.git', 'node_modules', '.env', 'secrets', 'credentials']);
+const BLOCKED_SEGMENTS = new Set(['.git', 'node_modules', '.env', 'secrets', 'credentials', '.ssh', '.npmrc', '.netrc', '__proto__', 'constructor', 'prototype']);
 const BLOCKED_EXTENSIONS = /\.(?:pem|p12|pfx|key)$/i;
 
 function safePath(path) {
@@ -12,7 +12,7 @@ function safePath(path) {
     throw new Error('Invalid file path');
   }
   const parts = path.split('/');
-  if (parts.some(part => !/^[a-zA-Z0-9._-]+$/.test(part) || part === '.' || part === '..' || BLOCKED_SEGMENTS.has(part.toLowerCase())) || BLOCKED_EXTENSIONS.test(path)) {
+  if (parts.some(part => !/^[a-zA-Z0-9._-]+$/.test(part) || part === '.' || part === '..' || (BLOCKED_SEGMENTS.has(part.toLowerCase()) || part.toLowerCase().startsWith('.env'))) || BLOCKED_EXTENSIONS.test(path)) {
     throw new Error(`Blocked file path: ${path}`);
   }
   return path;
@@ -52,7 +52,7 @@ export class AxionEngine {
     this.#model = model;
     this.#maxChangedFiles = maxChangedFiles;
     this.#maxFileLength = maxFileLength;
-    this.#files = {};
+    this.#files = Object.create(null);
     for (const [path, content] of Object.entries(files)) {
       safePath(path);
       assertText(content, 'file content', maxFileLength);
