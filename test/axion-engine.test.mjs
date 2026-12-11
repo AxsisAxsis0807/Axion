@@ -61,7 +61,7 @@ test('blocks changes outside allowed paths', async () => {
 
 test('rejects path traversal and sensitive paths', async () => {
   const engine = engineWith(() => edit('new'));
-  for (const path of ['../game.js', '/root', '.env', 'secrets/key', 'src\\evil.js', 'x//y', 'private.pem']) {
+  for (const path of ['../game.js', '/root', '.env', 'secrets/key', 'src\\evil.js', 'x//y', 'private.pem', '.env.local', '.ssh/config', '__proto__']) {
     await assert.rejects(engine.propose({ instruction: 'test', allowedPaths: [path] }), /path/);
   }
 });
