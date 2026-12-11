@@ -13,14 +13,14 @@ function safePath(path) {
   }
   const parts = path.split('/');
   if (parts.some(part => !/^[a-zA-Z0-9._-]+$/.test(part) || part === '.' || part === '..' || BLOCKED_SEGMENTS.has(part.toLowerCase())) || BLOCKED_EXTENSIONS.test(path)) {
-    throw new Error(\`Blocked file path: \${path}\`);
+    throw new Error(`Blocked file path: ${path}`);
   }
   return path;
 }
 
 function assertText(value, label, limit) {
   if (typeof value !== 'string' || value.length > limit) {
-    throw new Error(\`Invalid \${label}\`);
+    throw new Error(`Invalid ${label}`);
   }
 }
 
@@ -109,7 +109,7 @@ export class AxionEngine {
     for (const change of draft.changes) {
       if ((this.#files[change.path] ?? null) !== change.before) {
         this.#audit.push({ action: 'conflict', id: draftId, path: change.path });
-        throw new Error(\`Workspace conflict: \${change.path}\`);
+        throw new Error(`Workspace conflict: ${change.path}`);
       }
     }
     const candidate = this.files();
