@@ -95,3 +95,16 @@ test('provides scoped model context only', async () => {
   await prepare(engine);
   assert.deepEqual(received, { 'game.js': 'old' });
 });
+
+test('rejects late changes during async validation', async () => {
+  const engine = engineWith(() => edit('new'));
+  const draft = await prepare(engine);
+  await assert.rejects(engine.apply({
+    draftId: draft.id, approvalHash: draft.approvalHash,
+    test: async () => {
+      engine.setFileForSync('game.js', 'changed while validating');
+      return true;
+    }
+  }), /conflict during validation/);
+  assert.equal(engine.files()['game.js'], 'changed while validating');
+});
