@@ -9,8 +9,8 @@ export const QWEN35_MODEL_ID = 'huggingworld/Qwen3.5-2B-ONNX';
 export function parseQwenChanges(value) {
   if (typeof value !== 'string') throw new Error('Model output is not text');
   const trimmed = value.trim();
-  const json = trimmed.startsWith('\`\`\`')
-    ? trimmed.match(/^\`\`\`(?:json)?\s*([\s\S]*?)\s*\`\`\`$/i)?.[1]
+  const json = trimmed.startsWith('```')
+    ? trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1]
     : trimmed;
   if (!json) throw new Error('Model output does not contain a JSON object');
   let parsed;
