@@ -147,3 +147,10 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Axion local model caches and large inference weights (store on Hugging Face, not Git)
+.hf-cache/
+models/weights/
+*.safetensors
+*.gguf
+*.onnx
