@@ -19,7 +19,7 @@ function store() {
 }
 function factory(fixture, stats) {
   return () => {
-    const thread = new Worker(new URL('./fixtures/' + fixture, import.meta.url));
+    const thread = new Worker(new URL('../scripts/fixtures/' + fixture, import.meta.url));
     stats.started++;
     stats.exits.push(new Promise(resolve => thread.once('exit', resolve)));
     const adapter = {
