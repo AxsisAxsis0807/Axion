@@ -68,7 +68,7 @@ export function createQwen35BrowserAdapter({
           dtype: { embed_tokens: 'q4', decoder_model_merged: 'q4' },
           device: 'webgpu',
         });
-        return { processor, model };
+        return { processor, model, StoppingCriteria: runtime.StoppingCriteria };
       })().catch(error => { loading = undefined; throw error; });
     }
     return loading;
@@ -78,11 +78,17 @@ export function createQwen35BrowserAdapter({
     execution: 'local',
     modelId: QWEN35_MODEL_ID,
     load,
-    async propose({ instruction, allowedPaths, files }) {
+    async propose({ instruction, allowedPaths, files, signal }) {
       if (generating) throw new Error('Generation already in progress');
+      if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Expected AbortSignal');
+      const checkCancelled = () => {
+        if (signal?.aborted) throw new DOMException('Generation cancelled', 'AbortError');
+      };
+      checkCancelled();
       generating = true;
       try {
-        const { processor, model } = await load();
+        const { processor, model, StoppingCriteria } = await load();
+        checkCancelled();
         const messages = [
           { role: 'system', content: 'You are a careful game and tool developer. Return only valid JSON in this exact format: {"changes":[{"path":"allowed/path.js","content":"complete replacement file contents"}]}. Do not explain. Change only paths explicitly allowed.' },
           { role: 'user', content: JSON.stringify({ task: instruction, allowedPaths, files }) },
@@ -91,10 +97,23 @@ export function createQwen35BrowserAdapter({
           add_generation_prompt: true,
           enable_thinking: false,
         });
+        checkCancelled();
         const inputs = await processor(prompt);
+        checkCancelled();
+        let stoppingOptions = {};
+        if (signal !== undefined) {
+          if (typeof StoppingCriteria !== 'function') throw new Error('Runtime stopping criteria unavailable');
+          const criterion = new class extends StoppingCriteria {
+            _call(inputIds) { return inputIds.map(() => signal.aborted); }
+          }();
+          stoppingOptions = { stopping_criteria: criterion };
+        }
+        checkCancelled();
         let output;
         try {
-          output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
+          output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false, ...stoppingOptions });
+          // A stopped generation may still return a partial output. Never expose it.
+          checkCancelled();
         } catch (generationError) {
           // Do not reuse a model after a runtime generation failure.
           // Keep the generation reservation until disposal has settled.
@@ -114,6 +133,7 @@ export function createQwen35BrowserAdapter({
         const promptLength = inputs.input_ids.dims.at(-1);
         const generatedTokens = output.slice(null, [promptLength, null]);
         const text = processor.batch_decode(generatedTokens, { skip_special_tokens: true })[0];
+        checkCancelled();
         return parseQwenChanges(text);
       } finally {
         generating = false;
