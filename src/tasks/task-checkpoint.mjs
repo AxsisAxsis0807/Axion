@@ -106,6 +106,21 @@ export class TaskCheckpointLedger {
       return { ...current, checkpoint: next };
     });
   }
+  // Metadata-only transition for an explicitly reviewed reconciliation.
+  // Caller is the trusted controller; this is not an authentication boundary.
+  reconcileWorkspace(id, expectedRevision, { from, to, reviewHash }) {
+    const oldRef = workspaceRef(from), newRef = workspaceRef(to);
+    if (typeof reviewHash !== 'string' || !/^[a-f0-9]{64}$/.test(reviewHash)) throw new Error('Invalid reconciliation review hash');
+    return this.#change(id, expectedRevision, current => {
+      const previous = current.checkpoint?.workspace;
+      if (!['paused', 'failed'].includes(current.status)) throw new Error('Task must be paused or failed');
+      if (!previous || previous.id !== oldRef.id || previous.revision !== oldRef.revision ||
+          previous.checksum !== oldRef.checksum || newRef.id !== oldRef.id ||
+          newRef.revision <= oldRef.revision) throw new Error('Workspace reconciliation conflict');
+      return { ...current, checkpoint: { ...current.checkpoint, workspace: newRef },
+        lastReconciliation: { from: oldRef, to: newRef, reviewHash, taskRevision: current.revision } };
+    });
+  }
   #endRun(id, expectedRevision, token, status, reason) {
     return this.#change(id, expectedRevision, current => {
       this.#running(current, token);
