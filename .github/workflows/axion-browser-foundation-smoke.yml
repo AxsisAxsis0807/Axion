@@ -1,0 +1,30 @@
+name: Axion browser foundation smoke
+
+on:
+  pull_request:
+    types: [opened]
+    branches: [feat/foundation-controller-v1]
+
+permissions:
+  contents: read
+
+jobs:
+  browser-foundation:
+    if: github.event.pull_request.head.ref == 'feat/browser-foundation-smoke-v1' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser harness only
+        run: npm install --prefix "$RUNNER_TEMP/axion-browser" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.66.0
+      - name: Install Chromium
+        run: node "$RUNNER_TEMP/axion-browser/node_modules/playwright/cli.js" install chromium
+      - name: Integrated real browser workflow
+        run: |
+          export AXION_PLAYWRIGHT_MODULE="$RUNNER_TEMP/axion-browser/node_modules/playwright/index.mjs"
+          node scripts/browser-foundation-smoke.mjs
