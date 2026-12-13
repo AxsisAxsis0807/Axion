@@ -1,0 +1,33 @@
+name: Axion real model feasibility
+
+on:
+  pull_request:
+    types: [opened]
+    branches: [feat/development-hub-review-intake]
+
+permissions:
+  contents: read
+
+jobs:
+  real-model:
+    if: github.event.pull_request.head.ref == 'feat/real-model-smoke-v1' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Core regression tests
+        run: npm test
+      - name: Install exact direct dependencies and browser harness
+        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.66.0
+      - name: Bundle real model experiment
+        run: |
+          node --input-type=module -e "import {build} from 'vite'; await build({build:{rollupOptions:{input:'examples/qwen35-browser.html'},outDir:'dist-model-smoke'}})"
+      - name: Install Chromium
+        run: npx playwright install chromium
+      - name: Real Qwen browser inference (no mocks)
+        run: node scripts/real-model-smoke.mjs
