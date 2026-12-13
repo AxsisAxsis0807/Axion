@@ -64,7 +64,12 @@ export class AxionEngine {
   files() { return copyObject(this.#files); }
   history() { return this.#audit.map(entry => ({ ...entry })); }
 
-  async propose({ instruction, allowedPaths }) {
+  async propose({ instruction, allowedPaths, signal }) {
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Expected AbortSignal');
+    const checkCancelled = () => {
+      if (signal?.aborted) throw new DOMException('Proposal cancelled', 'AbortError');
+    };
+    checkCancelled();
     assertText(instruction, 'instruction', 10_000);
     if (!instruction.trim()) throw new Error('Instruction is required');
     if (!Array.isArray(allowedPaths) || allowedPaths.length < 1 || allowedPaths.length > 20) {
@@ -74,7 +79,9 @@ export class AxionEngine {
     if (new Set(allowed).size !== allowed.length) throw new Error('Duplicate allowed path');
     const context = Object.fromEntries(allowed.map(path => [path, this.#files[path] ?? null]));
     // No network call here. The injected adapter must actually execute locally.
-    const answer = await this.#model.propose({ instruction, allowedPaths: [...allowed], files: copyObject(context) });
+    checkCancelled();
+    const answer = await this.#model.propose({ instruction, allowedPaths: [...allowed], files: copyObject(context), ...(signal === undefined ? {} : { signal }) });
+    checkCancelled();
     if (!answer || !Array.isArray(answer.changes) || answer.changes.length < 1 || answer.changes.length > this.#maxChangedFiles) {
       throw new Error('Invalid change count');
     }
@@ -89,7 +96,9 @@ export class AxionEngine {
       if (before === change.content) throw new Error('Unchanged file');
       return { path: change.path, before, after: change.content };
     });
+    checkCancelled();
     const hash = await sha256(JSON.stringify({ instruction, allowed, changes }));
+    checkCancelled();
     const id = crypto.randomUUID();
     this.#drafts.set(id, { id, hash, instruction, changes });
     this.#audit.push({ action: 'proposal_created', id, paths: changes.map(c => c.path) });
