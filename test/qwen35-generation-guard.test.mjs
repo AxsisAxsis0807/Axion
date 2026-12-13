@@ -15,7 +15,7 @@ function fixture() {
   const runtime = {
     AutoConfig: { from_pretrained: async () => ({ model_type: 'qwen3_5', architectures: ['Qwen3_5ForConditionalGeneration'] }) },
     AutoTokenizer: { from_pretrained: async () => tokenizer },
-    Qwen3_5ForCausalLM: { from_pretrained: async () => { calls.loads++; return { generate: async () => { calls.generations++; await hooks.generate(); return { slice: () => 'completion' }; } }; } },
+    Qwen3_5ForCausalLM: { from_pretrained: async () => { calls.loads++; return { dispose: async () => {}, generate: async () => { calls.generations++; await hooks.generate(); return { slice: () => 'completion' }; } }; } },
   };
   const adapter = createQwen35BrowserAdapter({ supportsWebGPU: () => true, importTransformers: async () => { calls.imports++; await hooks.import(); return runtime; } });
   return { adapter, calls, hooks };
@@ -63,10 +63,10 @@ test('tokenization failure releases reservation', async () => {
   await assert.rejects(adapter.propose(args), /synthetic tokenizer failure/); assert.equal(calls.generations, 0);
   hooks.tokenize = async () => {}; assert.deepEqual(await adapter.propose(args), answer);
 });
-test('generation rejection releases reservation in the controlled double', async () => {
+test('generation rejection releases reservation after disposal in the controlled double', async () => {
   const { adapter, calls, hooks } = fixture(); hooks.generate = async () => { throw Error('synthetic generation failure'); };
   await assert.rejects(adapter.propose(args), /synthetic generation failure/);
-  hooks.generate = async () => {}; assert.deepEqual(await adapter.propose(args), answer); assert.equal(calls.generations, 2);
+  hooks.generate = async () => {}; assert.deepEqual(await adapter.propose(args), answer); assert.equal(calls.generations, 2); assert.equal(calls.loads, 2);
 });
 test('invalid JSON releases reservation without returning a proposal', async () => {
   const { adapter, hooks } = fixture(); hooks.decode = () => 'not json';
