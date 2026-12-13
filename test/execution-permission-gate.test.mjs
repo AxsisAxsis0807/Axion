@@ -135,3 +135,70 @@ test('tampered request policy is denied and review copies cannot change dispatch
   assert.equal(result.result.evidence.outcome, 'passed');
   assert.equal(c.stats.started, 1);
 });
+
+test('environment registry distinguishes implemented candidate from unavailable future adapters', async () => {
+  const c = await setup();
+  const list = c.gate.environments();
+  assert.deepEqual(list.map(e => e.id), ['local-worker-static', 'local-isolated-code', 'github-actions', 'byos']);
+  assert.equal(list[0].available, true);
+  assert.equal(list[0].status, 'candidate');
+  assert.equal(list[0].generatedCode, false);
+  assert.ok(list.slice(1).every(e => !e.available && e.status === 'not-implemented'));
+  assert.ok(list.every(e => e.spending === 'denied' && e.fallback === false));
+  list[1].available = true;
+  assert.equal(c.gate.environments()[1].available, false);
+});
+test('explicit unsupported environment selection never falls back to local worker', async () => {
+  const c = await setup();
+  for (const environmentId of ['local-isolated-code', 'github-actions', 'byos', 'unknown']) {
+    await assert.rejects(c.gate.prepareReview({ request: c.request, runToken: c.task.runToken, environmentId }), /environment/);
+  }
+  assert.equal(c.stats.started, 0);
+});
+test('review and dispatch bind exact selected environment and policy version', async () => {
+  const c = await setup();
+  const review = await c.gate.prepareReview({ request: c.request, runToken: c.task.runToken, environmentId: 'local-worker-static' });
+  assert.equal(review.environmentId, 'local-worker-static');
+  assert.equal(review.environmentPolicyVersion, 'execution-environments-v1');
+  const result = await c.gate.runApproved({ reviewId: review.reviewId, approvalHash: review.approvalHash, runToken: c.task.runToken, environmentId: 'local-worker-static' });
+  await Promise.all(c.stats.exits);
+  assert.equal(result.environmentId, review.environmentId);
+  assert.equal(result.environmentPolicyVersion, review.environmentPolicyVersion);
+  assert.equal(result.result.evidence.outcome, 'passed');
+});
+test('approval cannot be redirected to a different environment', async () => {
+  const c = await setup();
+  const review = await c.prepare();
+  await assert.rejects(c.gate.runApproved({ reviewId: review.reviewId, approvalHash: review.approvalHash, runToken: c.task.runToken, environmentId: 'github-actions' }), /environment approval mismatch/);
+  assert.equal(c.stats.started, 0);
+  await c.run(review);
+  await Promise.all(c.stats.exits);
+  assert.equal(c.stats.started, 1);
+});
+test('missing native Worker without injected factory cannot prepare a review', async () => {
+  const c = await setup();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  try {
+    Object.defineProperty(globalThis, 'Worker', { value: undefined, configurable: true, writable: true });
+    const gate = new ExecutionPermissionGate({ contract: c.contract });
+    assert.equal(gate.environments()[0].status, 'worker-unavailable');
+    await assert.rejects(gate.prepareReview({ request: c.request, runToken: c.task.runToken }), /worker-unavailable/);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'Worker', original);
+    else delete globalThis.Worker;
+  }
+});
+test('native Worker availability is checked again before approved dispatch', async () => {
+  const c = await setup();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  try {
+    Object.defineProperty(globalThis, 'Worker', { value: class {}, configurable: true, writable: true });
+    const gate = new ExecutionPermissionGate({ contract: c.contract });
+    const review = await gate.prepareReview({ request: c.request, runToken: c.task.runToken });
+    globalThis.Worker = undefined;
+    await assert.rejects(gate.runApproved({ reviewId: review.reviewId, approvalHash: review.approvalHash, runToken: c.task.runToken }), /worker-unavailable/);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'Worker', original);
+    else delete globalThis.Worker;
+  }
+});
