@@ -1,0 +1,11 @@
+# Project validation queue v1
+
+Base PR #16 at 09bca56975ec480ae70fb622bc7dd044d73be174. PR #5/#12 unchanged.
+
+Single foreground scheduler for fixed local text validation. Each workspace may have one outstanding preparation, review, queued or active job in this instance. Explicit matching approval queues a job; no dispatch during review. At most two workers active (configurable one or two); approved jobs selected in map insertion order. Each job has its own permission gate. Existing review expiry still applies while queued. Workspace/task freshness is checked by the gate at dispatch. Failed dispatch requires a fresh review, no automatic retry. Cancellation revokes pending review or signals an active worker; active project reservation is retained until dispatch settles. Completion releases reservation, strips token/approval references and returns outcome. At most 24 total entries; explicit forget removes terminal metadata only. All limits are provisional.
+
+No persistent queue, cross-tab lock, project editor, model execution, arbitrary generated code, authenticated UI, external adapter or spending. Memory storage and controlled worker doubles exercise scheduling; actual worker validation was separately tested in PR #13/#14. PR #12 persistence failure blocks durable scheduling; PR #5 model feasibility remains unresolved. No main merge.
+
+## Owner-approved phase transition (2026-12-13)
+
+Complete the initial model-independent foundations, then hand off integrated defect investigation, repair and ten distinct audit rounds to Codex. Use approximately 80% foundation completeness as a planning target, not a test pass rate or a measured current percentage. Require no unresolved critical safety/data-loss defects, all mandatory tests passing and actual core workflow evidence before full development. Record any remaining noncritical gaps and acceptance criteria. Then proceed with real model integration, game/tool development, bounded repair, learning/retrieval, Monkey Testing and UI/device optimization in scope. Do not treat a passing static check or synthetic model as proof of application correctness or AI capability. Keep existing no-spending/no-deployment and independent review gates. No automatic merge. This supplements the AI execution contract, not a replacement of its safety requirements.
