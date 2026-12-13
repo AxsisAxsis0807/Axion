@@ -36,6 +36,7 @@ export function createQwen35BrowserAdapter({
     throw new RangeError('Invalid token budget');
   }
   let loading;
+  let generating = false;
   async function load() {
     if (!supportsWebGPU()) {
       throw new Error('WebGPU in a secure context is required; no download started');
@@ -74,21 +75,27 @@ export function createQwen35BrowserAdapter({
     modelId: QWEN35_MODEL_ID,
     load,
     async propose({ instruction, allowedPaths, files }) {
-      const { processor, model } = await load();
-      const messages = [
-        { role: 'system', content: 'You are a careful game and tool developer. Return only valid JSON in this exact format: {"changes":[{"path":"allowed/path.js","content":"complete replacement file contents"}]}. Do not explain. Change only paths explicitly allowed.' },
-        { role: 'user', content: JSON.stringify({ task: instruction, allowedPaths, files }) },
-      ];
-      const prompt = processor.apply_chat_template(messages, {
-        add_generation_prompt: true,
-        enable_thinking: false,
-      });
-      const inputs = await processor(prompt);
-      const output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
-      const promptLength = inputs.input_ids.dims.at(-1);
-      const generatedTokens = output.slice(null, [promptLength, null]);
-      const text = processor.batch_decode(generatedTokens, { skip_special_tokens: true })[0];
-      return parseQwenChanges(text);
+      if (generating) throw new Error('Generation already in progress');
+      generating = true;
+      try {
+        const { processor, model } = await load();
+        const messages = [
+          { role: 'system', content: 'You are a careful game and tool developer. Return only valid JSON in this exact format: {"changes":[{"path":"allowed/path.js","content":"complete replacement file contents"}]}. Do not explain. Change only paths explicitly allowed.' },
+          { role: 'user', content: JSON.stringify({ task: instruction, allowedPaths, files }) },
+        ];
+        const prompt = processor.apply_chat_template(messages, {
+          add_generation_prompt: true,
+          enable_thinking: false,
+        });
+        const inputs = await processor(prompt);
+        const output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
+        const promptLength = inputs.input_ids.dims.at(-1);
+        const generatedTokens = output.slice(null, [promptLength, null]);
+        const text = processor.batch_decode(generatedTokens, { skip_special_tokens: true })[0];
+        return parseQwenChanges(text);
+      } finally {
+        generating = false;
+      }
     },
   };
 }
