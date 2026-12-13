@@ -103,3 +103,31 @@ test('empty manifest is safe and does not claim any verified cases', () => {
   assert.deepEqual(result.stagedIds, []);
   assert.deepEqual(library.search('タッチ'), []);
 });
+
+test('normalized destination ID collisions never partially import a batch', () => {
+  const library = new ExperienceLibrary();
+  library.addCandidate({ ...record, id: 'existing-case-001' });
+  const before = library.exportSnapshot();
+  assert.throws(() => stageDevelopmentHubCases(library, manifest([
+    { ...record, id: 'new-case-002' },
+    { ...record, id: ' existing-case-001 ' },
+  ])), /already exists|Duplicate case id/);
+  assert.deepEqual(library.exportSnapshot(), before);
+});
+
+test('normalized duplicates inside the batch never mutate the destination', () => {
+  const library = new ExperienceLibrary();
+  const before = library.exportSnapshot();
+  assert.throws(() => stageDevelopmentHubCases(library, manifest([
+    record, { ...record, id: ' ' + record.id + ' ' },
+  ])), /Duplicate case id/);
+  assert.deepEqual(library.exportSnapshot(), before);
+});
+
+test('successful staging returns the actual normalized case ID', () => {
+  const library = new ExperienceLibrary();
+  const result = stageDevelopmentHubCases(library, manifest([{ ...record, id: ' ' + record.id + ' ' }]));
+  assert.deepEqual(result.stagedIds, [record.id]);
+  assert.equal(library.get(record.id).status, 'candidate');
+  assert.deepEqual(library.search('タッチ'), []);
+});
