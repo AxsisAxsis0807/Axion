@@ -36,6 +36,7 @@ function copyObject(value) {
 
 export class AxionEngine {
   #files;
+  #workspaceVersion = Symbol();
   #model;
   #drafts = new Map();
   #audit = [];
@@ -112,6 +113,7 @@ export class AxionEngine {
         throw new Error(`Workspace conflict: ${change.path}`);
       }
     }
+    const validationVersion = this.#workspaceVersion;
     const candidate = this.files();
     for (const change of draft.changes) candidate[change.path] = change.after;
     let passed;
@@ -131,7 +133,13 @@ export class AxionEngine {
         throw new Error(`Workspace conflict during validation: ${change.path}`);
       }
     }
+    // A passing test applies only to the complete workspace it actually validated.
+    if (this.#workspaceVersion !== validationVersion || this.#drafts.get(draftId) !== draft) {
+      this.#audit.push({ action: 'conflict', id: draftId });
+      throw new Error('Workspace conflict during validation; revalidate current workspace');
+    }
     this.#files = candidate;
+    this.#workspaceVersion = Symbol();
     this.#drafts.delete(draftId);
     this.#audit.push({ action: 'applied', id: draftId, paths: draft.changes.map(c => c.path), validated: true });
     return { applied: draft.changes.map(c => c.path), validated: true, approvalHash };
@@ -141,6 +149,9 @@ export class AxionEngine {
   setFileForSync(path, content) {
     safePath(path);
     assertText(content, 'file content', this.#maxFileLength);
-    this.#files[path] = content;
+    if (this.#files[path] !== content) {
+      this.#files[path] = content;
+      this.#workspaceVersion = Symbol();
+    }
   }
 }
