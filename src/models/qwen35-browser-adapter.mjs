@@ -2,7 +2,8 @@
  * Browser-local inference with Qwen3.5-2B, using a community ONNX conversion.
  * No generation API, uploaded source code, or automatic model download.
  * Loading weights occurs only after load() or propose() is deliberately called.
- * Actual GPU/OS compatibility must be tested on the target device.
+ * Text-only experiment; image input is not supported by this route.
+ * Actual GPU/OS and ONNX artifact compatibility must be tested.
  */
 export const QWEN35_MODEL_ID = 'huggingworld/Qwen3.5-2B-ONNX';
 
@@ -42,9 +43,24 @@ export function createQwen35BrowserAdapter({
     if (!loading) {
       loading = (async () => {
         const runtime = await importTransformers();
-        const processor = await runtime.AutoProcessor.from_pretrained(QWEN35_MODEL_ID);
-        const model = await runtime.Qwen3_5ForConditionalGeneration.from_pretrained(QWEN35_MODEL_ID, {
-          dtype: { embed_tokens: 'q4', vision_encoder: 'fp16', decoder_model_merged: 'q4' },
+        // Transformers.js 4.3.2 selects the native multimodal session layout
+        // in text-only mode when the requested CausalLM differs from the config architecture.
+        const config = await runtime.AutoConfig.from_pretrained(QWEN35_MODEL_ID);
+        if (config?.model_type !== 'qwen3_5' || config?.architectures?.[0] !== 'Qwen3_5ForConditionalGeneration' || config.is_encoder_decoder) {
+          throw new Error('Unsupported model architecture for the text-only experiment');
+        }
+        const processor = await runtime.AutoTokenizer.from_pretrained(QWEN35_MODEL_ID);
+        if (typeof processor !== 'function' || typeof processor.apply_chat_template !== 'function' || typeof processor.batch_decode !== 'function') {
+          throw new Error('Text tokenizer or chat template unavailable');
+        }
+        const probe = processor.apply_chat_template([
+          { role: 'system', content: 'Text-only template check.' },
+          { role: 'user', content: 'Check.' },
+        ], { add_generation_prompt: true, enable_thinking: false });
+        if (typeof probe !== 'string' || !probe.trim()) throw new Error('Unusable chat template');
+        const model = await runtime.Qwen3_5ForCausalLM.from_pretrained(QWEN35_MODEL_ID, {
+          config,
+          dtype: { embed_tokens: 'q4', decoder_model_merged: 'q4' },
           device: 'webgpu',
         });
         return { processor, model };
