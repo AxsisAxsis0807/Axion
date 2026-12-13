@@ -43,11 +43,13 @@ export function stageDevelopmentHubCases(library, manifest) {
     if (!isObject(record) || !isObject(record.source) || !PROJECTS.has(record.source.project)) {
       throw new TypeError('Unrecognized source project');
     }
-    if (library.get(record.id)) {
+    // Validate and normalize first, then check the actual destination key.
+    // addCandidate strips user-supplied status, reviewedBy and rightsApproved.
+    const id = preflight.addCandidate(record);
+    if (library.get(id)) {
       throw new Error('Case id already exists in destination library');
     }
-    // addCandidate strips user-supplied status, reviewedBy and rightsApproved.
-    stagedIds.push(preflight.addCandidate(record));
+    stagedIds.push(id);
   }
   if (library.list().length + stagedIds.length > MAX_LIBRARY_SIZE) {
     throw new Error('Knowledge base limit reached');
