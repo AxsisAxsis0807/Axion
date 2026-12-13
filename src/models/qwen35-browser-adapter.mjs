@@ -37,7 +37,11 @@ export function createQwen35BrowserAdapter({
   }
   let loading;
   let generating = false;
+  let disposing = false;
+  let cleanupFailure;
   async function load() {
+    if (cleanupFailure) throw cleanupFailure;
+    if (disposing) throw new Error('Model cleanup in progress');
     if (!supportsWebGPU()) {
       throw new Error('WebGPU in a secure context is required; no download started');
     }
@@ -88,7 +92,25 @@ export function createQwen35BrowserAdapter({
           enable_thinking: false,
         });
         const inputs = await processor(prompt);
-        const output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
+        let output;
+        try {
+          output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
+        } catch (generationError) {
+          // Do not reuse a model after a runtime generation failure.
+          // Keep the generation reservation until disposal has settled.
+          disposing = true;
+          loading = undefined;
+          try {
+            if (typeof model.dispose !== 'function') throw new Error('Model disposal unavailable');
+            await model.dispose();
+          } catch (disposeError) {
+            cleanupFailure = new AggregateError([generationError, disposeError], 'Model cleanup failed; adapter blocked');
+            throw cleanupFailure;
+          } finally {
+            disposing = false;
+          }
+          throw generationError;
+        }
         const promptLength = inputs.input_ids.dims.at(-1);
         const generatedTokens = output.slice(null, [promptLength, null]);
         const text = processor.batch_decode(generatedTokens, { skip_special_tokens: true })[0];
