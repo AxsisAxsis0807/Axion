@@ -19,6 +19,19 @@ function revision(value) {
   if (!Number.isSafeInteger(value) || value < 0 || value >= Number.MAX_SAFE_INTEGER) throw new TypeError('Invalid revision');
   return value;
 }
+function workspaceRef(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid workspace reference');
+  const { id, revision: rev, checksum } = value;
+  requireId(id);
+  revision(rev);
+  if (typeof checksum !== 'string' || !/^[a-f0-9]{64}$/.test(checksum)) throw new Error('Invalid workspace checksum');
+  return { id, revision: rev, checksum };
+}
+function makeCheckpoint(value) {
+  if (!value || typeof value !== 'object') throw new Error('Invalid checkpoint');
+  const { note, commit, workspace } = value;
+  return workspace === undefined ? { note, commit } : { note, commit, workspace: workspaceRef(workspace) };
+}
 function validate(record, id) {
   if (!record || record.schemaVersion !== 1 || record.id !== id || !STATUSES.has(record.status)) throw new Error('Invalid stored task');
   requireId(record.id);
@@ -34,6 +47,7 @@ function validate(record, id) {
     if (!record.checkpoint || typeof record.checkpoint !== 'object') throw new Error('Invalid checkpoint');
     text(record.checkpoint.note, 'checkpoint note', 2000);
     if (typeof record.checkpoint.commit !== 'string' || !SHA.test(record.checkpoint.commit)) throw new Error('Invalid checkpoint commit');
+    if (record.checkpoint.workspace !== undefined) workspaceRef(record.checkpoint.workspace);
   }
   text(record.reason, 'reason', 500, true);
   return record;
@@ -66,21 +80,30 @@ export class TaskCheckpointLedger {
     if (!await this.#storage.compareAndSet(id, expectedRevision, copy(next))) throw new Error('Task revision conflict');
     return copy(next);
   }
-  start(id, expectedRevision) {
+  start(id, expectedRevision, { checkpoint } = {}) {
+    const initial = checkpoint === undefined ? undefined : makeCheckpoint(checkpoint);
     return this.#change(id, expectedRevision, current => {
       if (!['queued', 'paused', 'failed'].includes(current.status)) throw new Error('Task is not startable');
+      if (initial !== undefined && (current.status !== 'queued' || current.checkpoint !== null)) throw new Error('Initial checkpoint only on first start');
       if (current.attempts >= current.maxAttempts) throw new Error('Attempt budget exhausted');
       if (!globalThis.crypto?.randomUUID) throw new Error('Secure random UUID unavailable');
-      return { ...current, status: 'running', attempts: current.attempts + 1, runToken: globalThis.crypto.randomUUID(), reason: '' };
+      return { ...current, status: 'running', attempts: current.attempts + 1, runToken: globalThis.crypto.randomUUID(), reason: '', checkpoint: initial ?? current.checkpoint };
     });
   }
   #running(current, token) {
     if (current.status !== 'running' || typeof token !== 'string' || current.runToken !== token) throw new Error('Stale or inactive run');
   }
-  checkpoint(id, expectedRevision, token, { note, commit }) {
+  checkpoint(id, expectedRevision, token, value) {
+    const next = makeCheckpoint(value);
     return this.#change(id, expectedRevision, current => {
       this.#running(current, token);
-      return { ...current, checkpoint: { note, commit } };
+      const previous = current.checkpoint?.workspace;
+      if (previous && (!next.workspace || next.workspace.id !== previous.id ||
+          next.workspace.revision < previous.revision ||
+          (next.workspace.revision === previous.revision && next.workspace.checksum !== previous.checksum))) {
+        throw new Error('Workspace binding conflict');
+      }
+      return { ...current, checkpoint: next };
     });
   }
   #endRun(id, expectedRevision, token, status, reason) {
